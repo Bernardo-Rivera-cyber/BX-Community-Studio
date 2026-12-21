@@ -1,0 +1,24 @@
+[package]
+name = "bx-community-studio"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Lightweight, cross-platform Minecraft community launcher prototype"
+publish = false
+build = "build.rs"
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

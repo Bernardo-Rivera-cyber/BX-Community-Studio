@@ -1,0 +1,315 @@
+export component MainWindow inherits Window {
+    in-out property <string> connection-status: "Consultando Cloudflare…";
+    in-out property <string> pack-status: "Buscando NightfallCraft…";
+    in-out property <string> pack-title: "NightfallCraft";
+    in-out property <string> pack-description: "Consultando el catálogo público de modpacks.";
+    in-out property <string> pack-version: "—";
+    in-out property <string> minecraft-version: "—";
+    in-out property <string> loader: "—";
+
+    title: "BX Community Studio";
+    width: 1120px;
+    height: 760px;
+    background: #080d16;
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        Rectangle {
+            width: 246px;
+            background: #0d1420;
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding: 20px;
+                spacing: 22px;
+
+                HorizontalLayout {
+                    height: 46px;
+                    spacing: 12px;
+
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: #54d6bd;
+
+                        Text {
+                            text: "BX";
+                            color: #08121b;
+                            font-size: 16px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+
+                    Text {
+                        text: "BX Community";
+                        color: #f1f5f9;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: #1b2838;
+                }
+
+                Rectangle {
+                    height: 42px;
+                    border-radius: 10px;
+                    background: #14242d;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        spacing: 12px;
+                        Text {
+                            text: "01";
+                            color: #54d6bd;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Modpacks";
+                            color: #e5edf5;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+
+                Rectangle {
+                    height: 110px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: #203246;
+                    background: #111b29;
+
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 9px;
+
+                        Text {
+                            text: "Cloudflare R2";
+                            color: #8b9bb0;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.connection-status;
+                            color: #54d6bd;
+                            font-size: 13px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Interfaz con Slint";
+                    color: #63748a;
+                    font-size: 10px;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            background: #080d16;
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding: 34px;
+                spacing: 26px;
+
+                HorizontalLayout {
+                    height: 32px;
+
+                    Text {
+                        text: "Modpacks";
+                        color: #718198;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    Rectangle {
+                        width: 204px;
+                        height: 30px;
+                        border-radius: 15px;
+                        border-width: 1px;
+                        border-color: #24443f;
+                        background: #10211f;
+                        Text {
+                            text: root.connection-status;
+                            color: #70ddc5;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 7px;
+                    Text {
+                        text: "Tus instancias";
+                        color: #f3f6fa;
+                        font-size: 30px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "El catálogo público se consulta al abrir el launcher.";
+                        color: #91a0b3;
+                        font-size: 14px;
+                    }
+                }
+
+                Rectangle {
+                    height: 300px;
+                    border-radius: 18px;
+                    border-width: 1px;
+                    border-color: #25364a;
+                    background: #101a28;
+
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 18px;
+
+                        HorizontalLayout {
+                            height: 24px;
+                            Text {
+                                text: "Cloudflare R2";
+                                color: #7f91a7;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: root.pack-status;
+                                color: #70ddc5;
+                                font-size: 10px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 7px;
+                            Text {
+                                text: root.pack-title;
+                                color: #f3f6fa;
+                                font-size: 26px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.pack-description;
+                                color: #91a0b3;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #25364a;
+                        }
+
+                        HorizontalLayout {
+                            height: 62px;
+                            spacing: 14px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 10px;
+                                background: #151f2e;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 3px;
+                                    Text {
+                                        text: "Versión";
+                                        color: #718198;
+                                        font-size: 10px;
+                                    }
+                                    Text {
+                                        text: root.pack-version;
+                                        color: #d8e1eb;
+                                        font-size: 12px;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 10px;
+                                background: #151f2e;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 3px;
+                                    Text {
+                                        text: "Minecraft";
+                                        color: #718198;
+                                        font-size: 10px;
+                                    }
+                                    Text {
+                                        text: root.minecraft-version;
+                                        color: #d8e1eb;
+                                        font-size: 12px;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 10px;
+                                background: #151f2e;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 3px;
+                                    Text {
+                                        text: "Cargador";
+                                        color: #718198;
+                                        font-size: 10px;
+                                    }
+                                    Text {
+                                        text: root.loader;
+                                        color: #d8e1eb;
+                                        font-size: 12px;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+
+                Text {
+                    text: "La consulta no inicia sesión ni descarga archivos.";
+                    color: #5f6f83;
+                    font-size: 11px;
+                }
+            }
+        }
+    }
+}
