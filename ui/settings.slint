@@ -1,0 +1,471 @@
+import { Slider } from "std-widgets.slint";
+
+component ToggleRow inherits Rectangle {
+    in property <string> label;
+    in property <string> description;
+    in property <bool> checked;
+    callback toggled(bool);
+
+    height: 58px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.label;
+                color: #e7edf3;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.description;
+                color: #8b9caf;
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: 48px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.checked ? #14b8df : #252d39;
+            Rectangle {
+                x: root.checked ? parent.width - self.width - 3px : 3px;
+                y: 3px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: #f5f8fa;
+            }
+        }
+    }
+
+    TouchArea {
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+export component SettingsPanel inherits Rectangle {
+    in property <string> section: "Launcher";
+    in property <bool> hide-launcher;
+    in property <bool> fullscreen;
+    in-out property <int> window-width;
+    in-out property <int> window-height;
+    in-out property <float> memory-mb;
+    in property <string> memory-label: "6144 MB";
+    in property <int> max-memory-mb: 12288;
+    in-out property <int> concurrent-downloads;
+    in property <bool> force-ipv4;
+    in property <string> installation-dir;
+    in property <string> installed-instance: "NightfallCraft";
+    in property <bool> uninstall-available;
+    in property <bool> uninstall-confirm-visible;
+    in property <string> status;
+
+    callback close-settings();
+    callback section-selected(string);
+    callback hide-launcher-changed(bool);
+    callback fullscreen-changed(bool);
+    callback resolution-changed(int, int);
+    callback memory-changed(float);
+    callback downloads-changed(float);
+    callback force-ipv4-changed(bool);
+    callback choose-installation-dir();
+    callback uninstall-requested();
+    callback uninstall-confirmed(bool);
+
+    background: #080e17;
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: 28px;
+        spacing: 18px;
+
+        HorizontalLayout {
+            height: 42px;
+            spacing: 14px;
+            Text {
+                text: "Ajustes";
+                color: #eff5f8;
+                font-size: 20px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: "v0.1.0";
+                color: #708197;
+                font-size: 9px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #293747;
+                background: #111a26;
+                Text {
+                    text: "×";
+                    color: #d7e0e8;
+                    font-size: 20px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                TouchArea { clicked => { root.close-settings(); } }
+            }
+        }
+
+        HorizontalLayout {
+            height: 42px;
+            spacing: 9px;
+            for tab[index] in ["Launcher", "Juego", "Recursos", "Almacenamiento"]: Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 8px;
+                background: root.section == tab ? #14b8df : #101a27;
+                Text {
+                    text: tab;
+                    color: root.section == tab ? #07131b : #a4b2c1;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                TouchArea {
+                    clicked => { root.section-selected(tab); }
+                }
+            }
+        }
+
+        if root.section == "Launcher": VerticalLayout {
+            spacing: 16px;
+
+            Text {
+                text: "⚙  Launcher";
+                color: #eaf1f6;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Rectangle { height: 1px; background: #202b38; }
+            ToggleRow {
+                label: "Ocultar launcher al jugar";
+                description: "Vuelve a mostrarlo cuando Minecraft se cierre.";
+                checked: root.hide-launcher;
+                toggled(value) => { root.hide-launcher-changed(value); }
+            }
+            Rectangle {
+                border-radius: 8px;
+                background: #101a29;
+                VerticalLayout {
+                    padding: 14px;
+                    Text {
+                        text: "Los ajustes se guardan en este equipo. Las animaciones, el fondo animado, Discord RPC y otros idiomas aún no están disponibles en esta versión.";
+                        color: #8b9caf;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        if root.section == "Juego": VerticalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "🎮  Juego";
+                color: #eaf1f6;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Rectangle { height: 1px; background: #202b38; }
+            ToggleRow {
+                label: "Pantalla completa";
+                description: "Inicia Minecraft en pantalla completa.";
+                checked: root.fullscreen;
+                toggled(value) => { root.fullscreen-changed(value); }
+            }
+            if !root.fullscreen: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 36px;
+                    Text {
+                        text: "Ancho de ventana";
+                        color: #dfe7ed;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: "−"; color: #d8e2eb; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea {
+                            clicked => { root.window-width = max(640, root.window-width - 160); root.resolution-changed(root.window-width, root.window-height); }
+                        }
+                    }
+                    Rectangle {
+                        width: 96px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: root.window-width; color: #d8e2eb; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                    }
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: "+"; color: #d8e2eb; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea {
+                            clicked => { root.window-width = min(7680, root.window-width + 160); root.resolution-changed(root.window-width, root.window-height); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 36px;
+                    Text {
+                        text: "Alto de ventana";
+                        color: #dfe7ed;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: "−"; color: #d8e2eb; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea {
+                            clicked => { root.window-height = max(360, root.window-height - 90); root.resolution-changed(root.window-width, root.window-height); }
+                        }
+                    }
+                    Rectangle {
+                        width: 96px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: root.window-height; color: #d8e2eb; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                    }
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 5px;
+                        background: #111c2c;
+                        Text { text: "+"; color: #d8e2eb; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea {
+                            clicked => { root.window-height = min(4320, root.window-height + 90); root.resolution-changed(root.window-width, root.window-height); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 28px;
+                Text { text: "Memoria asignada"; color: #dfe7ed; font-size: 12px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "512 MB – " + root.max-memory-mb + " MB";
+                    color: #8b9caf;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+            }
+            Slider {
+                minimum: 512;
+                maximum: root.max-memory-mb;
+                step: 256;
+                value: root.memory-mb;
+                height: 24px;
+                released(value) => {
+                    root.memory-changed(value);
+                }
+            }
+            Text {
+                text: root.memory-label;
+                color: #e5edf3;
+                font-size: 11px;
+                horizontal-alignment: right;
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        if root.section == "Recursos": VerticalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "⇩  Recursos";
+                color: #eaf1f6;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Rectangle { height: 1px; background: #202b38; }
+            HorizontalLayout {
+                height: 28px;
+                Text { text: "Descargas simultáneas"; color: #dfe7ed; font-size: 12px; font-weight: 600; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.concurrent-downloads; color: #e5edf3; font-size: 12px; }
+            }
+            Text {
+                text: "Número máximo de archivos descargados al mismo tiempo.";
+                color: #8b9caf;
+                font-size: 10px;
+            }
+            Slider {
+                minimum: 1;
+                maximum: 32;
+                step: 1;
+                value: root.concurrent-downloads;
+                height: 24px;
+                released(value) => {
+                    root.downloads-changed(value);
+                }
+            }
+            ToggleRow {
+                label: "Forzar IPv4";
+                description: "Usa IPv4 para las descargas; puede ayudar en algunas redes.";
+                checked: root.force-ipv4;
+                toggled(value) => { root.force-ipv4-changed(value); }
+            }
+            Text {
+                text: "DNS sobre HTTPS no está disponible todavía; las consultas usan el DNS configurado en Windows.";
+                color: #8b9caf;
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        if root.section == "Almacenamiento": VerticalLayout {
+            spacing: 14px;
+
+            Text {
+                text: "▱  Almacenamiento";
+                color: #eaf1f6;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Rectangle { height: 1px; background: #202b38; }
+            Rectangle {
+                border-radius: 10px;
+                background: #101a29;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text { text: "Ubicación de instalación"; color: #e7edf3; font-size: 13px; font-weight: 700; }
+                    Text {
+                        text: "Se usará para instalaciones nuevas. Las instancias existentes no se mueven.";
+                        color: #8b9caf;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 34px;
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: #243248;
+                        background: #0e1725;
+                        Text {
+                            text: root.installation-dir;
+                            color: #bac6d1;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            overflow: elide;
+                        }
+                    }
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 7px;
+                        background: #14b8df;
+                        Text { text: "Elegir carpeta"; color: #07131b; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea { clicked => { root.choose-installation-dir(); } }
+                    }
+                }
+            }
+            Text { text: "Instancias instaladas"; color: #e7edf3; font-size: 14px; font-weight: 700; }
+            if root.uninstall-available: Rectangle {
+                height: 56px;
+                border-radius: 8px;
+                background: #101a29;
+                HorizontalLayout {
+                    padding: 12px;
+                    Text { text: root.installed-instance; color: #dfe7ed; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 120px;
+                        border-radius: 6px;
+                        background: #3a202a;
+                        Text { text: "Desinstalar"; color: #ff6a73; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea { clicked => { root.uninstall-requested(); } }
+                    }
+                }
+            }
+            if !root.uninstall-available: Text {
+                text: "No hay instancias instaladas.";
+                color: #8b9caf;
+                font-size: 10px;
+            }
+            Text {
+                text: root.status;
+                color: #8b9caf;
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+
+    if root.uninstall-confirm-visible: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #05090dcc;
+        Rectangle {
+            x: (parent.width - 430px) / 2;
+            y: (parent.height - 230px) / 2;
+            width: 430px;
+            height: 230px;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: #2a4050;
+            background: #111d2a;
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+                Text { text: "Desinstalar NightfallCraft"; color: #f1f5f8; font-size: 17px; font-weight: 700; }
+                Text {
+                    text: "Se eliminarán los archivos de la instancia, incluidos mundos, ajustes y mods. Esta acción no se puede deshacer.";
+                    color: #a4b2c1;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    height: 38px;
+                    spacing: 10px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: #263445;
+                        Text { text: "Cancelar"; color: #dce5ec; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea { clicked => { root.uninstall-confirmed(false); } }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: #7d2730;
+                        Text { text: "Eliminar instancia"; color: #fff0f0; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                        TouchArea { clicked => { root.uninstall-confirmed(true); } }
+                    }
+                }
+            }
+        }
+    }
+}

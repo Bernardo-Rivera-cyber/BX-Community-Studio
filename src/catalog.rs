@@ -5,13 +5,16 @@ const CATALOG_URL: &str = "https://pub-a082cd450cbb482897cfd0ec918773a2.r2.dev/m
 const TARGET_PACK_ID: &str = "nightfallcraft-casket-1.9";
 const MAX_CATALOG_BYTES: u64 = 128 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackInfo {
+    pub id: String,
     pub name: String,
     pub description: String,
     pub version: String,
     pub minecraft_version: String,
     pub loader: String,
+    pub loader_version: String,
+    pub manifest_url: String,
 }
 
 #[derive(Deserialize)]
@@ -64,31 +67,37 @@ fn parse_nightfallcraft(bytes: &[u8]) -> Result<Option<PackInfo>, String> {
         return Ok(None);
     };
 
-    if !entry
+    let advertised_manifest_url = entry
         .manifest_url
         .as_deref()
-        .is_some_and(|url| url.starts_with("https://"))
-    {
-        return Err("La instancia no tiene una URL segura para su manifiesto.".to_owned());
-    }
+        .ok_or_else(|| "El catálogo no publicó la URL del manifiesto.".to_owned())?;
+    let manifest_url = correct_current_pack_manifest_url(advertised_manifest_url)?;
 
     Ok(Some(PackInfo {
+        id: TARGET_PACK_ID.to_owned(),
         name: non_empty(entry.name, TARGET_PACK_ID, 72),
         description: non_empty(entry.description, "Sin descripción publicada.", 180),
         version: non_empty(entry.version, "—", 24),
         minecraft_version: non_empty(entry.mc_version, "—", 24),
-        loader: match (entry.loader, entry.loader_version) {
-            (Some(name), Some(version)) => {
-                format!(
-                    "{} {}",
-                    non_empty(Some(name), "—", 24),
-                    non_empty(Some(version), "—", 24)
-                )
-            }
-            (Some(name), None) => non_empty(Some(name), "—", 48),
-            _ => "—".to_owned(),
-        },
+        loader: non_empty(entry.loader, "—", 24),
+        loader_version: non_empty(entry.loader_version, "—", 24),
+        manifest_url,
     }))
+}
+
+fn correct_current_pack_manifest_url(value: &str) -> Result<String, String> {
+    let mut url = url::Url::parse(value)
+        .map_err(|error| format!("La URL del manifiesto no es válida: {error}"))?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("pub-a082cd450cbb482897cfd0ec918773a2.r2.dev")
+    {
+        return Err("La URL del manifiesto no pertenece al catálogo HTTPS de BX.".to_owned());
+    }
+
+    if !url.path().starts_with("/modpacks-servers/") {
+        url.set_path(&format!("/modpacks-servers{}", url.path()));
+    }
+    Ok(url.into())
 }
 
 fn non_empty(value: Option<String>, fallback: &str, max_chars: usize) -> String {
@@ -120,7 +129,7 @@ mod tests {
             "mcVersion": "1.20.1",
             "loader": "forge",
             "loaderVersion": "47.4.4",
-            "manifestUrl": "https://example.com/manifest.json"
+            "manifestUrl": "https://pub-a082cd450cbb482897cfd0ec918773a2.r2.dev/NightfallCraft%20-%20The%20Casket%201.9/manifest.json"
         }]
     }"#;
 
@@ -133,7 +142,12 @@ mod tests {
         assert_eq!(pack.name, "NightfallCraft - The Casket 1.9");
         assert_eq!(pack.version, "1.9");
         assert_eq!(pack.minecraft_version, "1.20.1");
-        assert_eq!(pack.loader, "forge 47.4.4");
+        assert_eq!(pack.loader, "forge");
+        assert_eq!(pack.loader_version, "47.4.4");
+        assert_eq!(
+            pack.manifest_url,
+            "https://pub-a082cd450cbb482897cfd0ec918773a2.r2.dev/modpacks-servers/NightfallCraft%20-%20The%20Casket%201.9/manifest.json"
+        );
     }
 
     #[test]
@@ -141,7 +155,7 @@ mod tests {
         let catalog = br#"{
             "modpacks": [{
                 "id": "nightfallcraft-casket-1.9",
-                "manifestUrl": "https://example.com/manifest.json",
+                "manifestUrl": "https://pub-a082cd450cbb482897cfd0ec918773a2.r2.dev/NightfallCraft%20-%20The%20Casket%201.9/manifest.json",
                 "active": false
             }]
         }"#;
