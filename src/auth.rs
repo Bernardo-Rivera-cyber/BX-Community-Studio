@@ -19,6 +19,19 @@ pub struct MinecraftAccount {
     pub name: String,
     pub uuid: String,
     pub access_token: String,
+    /// URL de la skin activa y si usa brazos delgados.
+    pub skin: Option<(String, bool)>,
+}
+
+fn active_skin(profile: &Value) -> Option<(String, bool)> {
+    let skin = profile["skins"]
+        .as_array()?
+        .iter()
+        .find(|skin| skin["state"].as_str() == Some("ACTIVE"))?;
+    Some((
+        skin["url"].as_str()?.to_owned(),
+        skin["variant"].as_str() == Some("SLIM"),
+    ))
 }
 
 pub fn sign_in() -> Result<MinecraftAccount, String> {
@@ -67,7 +80,44 @@ pub fn sign_in() -> Result<MinecraftAccount, String> {
         .map_err(|error| format!("Microsoft no aceptó el inicio de sesión: {error}"))?;
     let microsoft: Value = read_json(token_response.body_mut())?;
     let microsoft_token = required_string(&microsoft, "access_token")?;
+    let account = minecraft_account(&microsoft_token)?;
+    remember_session(&microsoft);
+    Ok(account)
+}
 
+/// Recupera la sesión guardada sin abrir el navegador.
+pub fn restore_session() -> Result<Option<MinecraftAccount>, String> {
+    let Some(refresh_token) = session_store::load()? else {
+        return Ok(None);
+    };
+    let mut response = ureq::post(&format!("{OAUTH_ROOT}token"))
+        .send_form([
+            ("client_id", CLIENT_ID),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token.as_str()),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .map_err(|error| format!("No se pudo renovar la sesión de Microsoft: {error}"))?;
+    let microsoft: Value = read_json(response.body_mut())?;
+    let account = minecraft_account(&required_string(&microsoft, "access_token")?)?;
+    remember_session(&microsoft);
+    Ok(Some(account))
+}
+
+pub fn forget_session() -> Result<(), String> {
+    session_store::delete()
+}
+
+/// No poder guardar la sesión no debe impedir jugar.
+fn remember_session(microsoft: &Value) {
+    if let Some(token) = microsoft["refresh_token"].as_str()
+        && let Err(error) = session_store::save(token)
+    {
+        crate::diagnostics::log(&error);
+    }
+}
+
+fn minecraft_account(microsoft_token: &str) -> Result<MinecraftAccount, String> {
     let xbox = post_json(
         "https://user.auth.xboxlive.com/user/authenticate",
         &json!({
@@ -141,6 +191,7 @@ pub fn sign_in() -> Result<MinecraftAccount, String> {
         name,
         uuid,
         access_token: minecraft_token,
+        skin: active_skin(&profile),
     })
 }
 
@@ -148,7 +199,7 @@ pub fn upload_skin(
     account: &MinecraftAccount,
     skin_path: &Path,
     variant: &str,
-) -> Result<(), String> {
+) -> Result<MinecraftAccount, String> {
     if !matches!(variant, "classic" | "slim") {
         return Err("El modelo de skin seleccionado no es válido.".to_owned());
     }
@@ -172,7 +223,7 @@ pub fn upload_skin(
     write!(body, "\r\n--{boundary}--\r\n")
         .map_err(|error| format!("No se pudo preparar el archivo de skin: {error}"))?;
 
-    ureq::post("https://api.minecraftservices.com/minecraft/profile/skins")
+    let mut response = ureq::post("https://api.minecraftservices.com/minecraft/profile/skins")
         .header("Authorization", &format!("Bearer {}", account.access_token))
         .header(
             "Content-Type",
@@ -188,7 +239,10 @@ pub fn upload_skin(
                 )
             )
         })?;
-    Ok(())
+    let profile = read_json(response.body_mut())?;
+    let mut updated = account.clone();
+    updated.skin = active_skin(&profile).or(updated.skin);
+    Ok(updated)
 }
 
 fn validate_skin_image(image: &[u8], variant: &str) -> Result<(), String> {
@@ -358,5 +412,53 @@ mod tests {
         assert!(validate_skin_image(&png_header(128, 128), "classic").is_err());
         assert!(validate_skin_image(&png_header(64, 32), "slim").is_err());
         assert!(validate_skin_image(b"not a png", "classic").is_err());
+    }
+}
+
+/// El token de renovación se guarda en el Administrador de credenciales de Windows.
+#[cfg(windows)]
+mod session_store {
+    use keyring::{Entry, Error};
+
+    fn entry() -> Result<Entry, String> {
+        Entry::new("BX Community Studio", "microsoft-refresh-token")
+            .map_err(|error| format!("No se pudo abrir el almacén de credenciales: {error}"))
+    }
+
+    pub fn load() -> Result<Option<String>, String> {
+        match entry()?.get_secret() {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(Error::NoEntry) => Ok(None),
+            Err(error) => Err(format!("No se pudo leer la sesión guardada: {error}")),
+        }
+    }
+
+    pub fn save(token: &str) -> Result<(), String> {
+        entry()?
+            .set_secret(token.as_bytes())
+            .map_err(|error| format!("No se pudo guardar la sesión: {error}"))
+    }
+
+    pub fn delete() -> Result<(), String> {
+        match entry()?.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(error) => Err(format!("No se pudo borrar la sesión guardada: {error}")),
+        }
+    }
+}
+
+/// En otros sistemas todavía no se conserva la sesión.
+#[cfg(not(windows))]
+mod session_store {
+    pub fn load() -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    pub fn save(_token: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn delete() -> Result<(), String> {
+        Ok(())
     }
 }

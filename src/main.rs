@@ -3,6 +3,7 @@ mod catalog;
 mod diagnostics;
 mod game;
 mod settings;
+mod skin;
 
 slint::include_modules!();
 
@@ -32,61 +33,94 @@ fn main() -> Result<(), Box<dyn Error>> {
     let signed_in_account: Arc<Mutex<Option<MinecraftAccount>>> = Arc::new(Mutex::new(None));
     let pending_skin_file: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
 
+    let all_packs: Arc<Mutex<Vec<PackInfo>>> = Arc::new(Mutex::new(Vec::new()));
     let catalog_window = window.as_weak();
     let catalog_pack = Arc::clone(&available_pack);
+    let catalog_list = Arc::clone(&all_packs);
     let catalog_settings = Arc::clone(&preferences);
     thread::Builder::new()
         .name("catalog-check".to_owned())
         .spawn(move || {
-            diagnostics::log("Consultando el catálogo de NightfallCraft.");
-            let result = catalog::load_nightfallcraft();
-            if let Ok(Some(pack)) = &result {
-                *catalog_pack
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pack.clone());
+            diagnostics::log("Consultando el catálogo de BX.");
+            let result = catalog::load_catalog();
+            if let Err(error) = &result {
+                diagnostics::log(&format!("Falló la consulta del catálogo: {error}"));
             }
-            diagnostics::log(match &result {
-                Ok(Some(_)) => "Instancia encontrada en el catálogo.",
-                Ok(None) => "NightfallCraft no aparece activo en el catálogo.",
-                Err(_) => "Falló la consulta del catálogo.",
-            });
             if let Err(error) = catalog_window.upgrade_in_event_loop(move |window| match result {
-                Ok(Some(pack)) => {
-                    let settings = catalog_settings
+                Ok(packs) => {
+                    window.set_connection_status("Conectado a Cloudflare".into());
+                    let cards = packs
+                        .iter()
+                        .map(|pack| PackCard {
+                            title: pack.name.clone().into(),
+                            info: format!("{} · {}", pack.minecraft_version, pack.loader).into(),
+                            active: pack.active,
+                        })
+                        .collect::<Vec<_>>();
+                    window.set_packs(slint::ModelRc::new(slint::VecModel::from(cards)));
+                    // Se destaca el primer modpack activo.
+                    let index = packs.iter().position(|pack| pack.active).unwrap_or(0);
+                    if let Some(pack) = packs.get(index) {
+                        let settings = catalog_settings
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .clone();
+                        show_pack(&window, index, pack, &settings);
+                        *catalog_pack
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            Some(pack.clone());
+                    } else {
+                        window.set_pack_status("El catálogo está vacío".into());
+                    }
+                    *catalog_list
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .clone();
-                    let action_label = game::action_label(&pack, &settings).to_owned();
-                    let installed = game::instance_installed(&pack, &settings);
-                    window.set_connection_status("Conectado a Cloudflare".into());
-                    window.set_pack_status("Instancia encontrada".into());
-                    window.set_pack_title(pack.name.into());
-                    window.set_pack_description(pack.description.into());
-                    window.set_pack_version(pack.version.into());
-                    window.set_minecraft_version(pack.minecraft_version.into());
-                    window.set_loader(format!("{} {}", pack.loader, pack.loader_version).into());
-                    window.set_action_label(action_label.into());
-                    window.set_installed_instance(installed);
-                }
-                Ok(None) => {
-                    window.set_connection_status("Conectado a Cloudflare".into());
-                    window.set_pack_status("No aparece en el catálogo".into());
-                    window.set_pack_title("NightfallCraft no está publicado".into());
-                    window.set_pack_description(
-                        "El catálogo respondió, pero no tiene una instancia activa de NightfallCraft."
-                            .into(),
-                    );
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = packs;
                 }
                 Err(error) => {
                     window.set_connection_status("Sin conexión al catálogo".into());
                     window.set_pack_status("No se pudo consultar".into());
-                    window.set_pack_title("NightfallCraft".into());
                     window.set_pack_description(error.into());
                 }
             }) {
                 eprintln!("No se pudo actualizar el estado del catálogo: {error}");
             }
         })?;
+
+    let select_window = window.as_weak();
+    let select_pack = Arc::clone(&available_pack);
+    let select_list = Arc::clone(&all_packs);
+    let select_settings = Arc::clone(&preferences);
+    let select_installing = Arc::clone(&installation_running);
+    window.on_pack_selected(move |index| {
+        // No se cambia de modpack mientras hay una instalación en curso.
+        if *select_installing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            return;
+        }
+        let (Some(window), Ok(index)) = (select_window.upgrade(), usize::try_from(index)) else {
+            return;
+        };
+        let Some(pack) = select_list
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(index)
+            .cloned()
+        else {
+            return;
+        };
+        let settings = select_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        show_pack(&window, index, &pack, &settings);
+        window.set_action_status("".into());
+        *select_pack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pack);
+    });
 
     let action_window = window.as_weak();
     let action_pack = Arc::clone(&available_pack);
@@ -95,8 +129,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let game_running = Arc::clone(&minecraft_running);
     let installation_active = Arc::clone(&installation_running);
     window.on_play_clicked(move || {
-        diagnostics::log("Se solicitó iniciar NightfallCraft.");
+        diagnostics::log("Se solicitó iniciar un modpack.");
         if *installation_active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            return;
+        }
+        if *game_running
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
@@ -127,8 +167,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .clone()
                         .ok_or_else(|| {
-                            "Espera a que se cargue NightfallCraft desde Cloudflare.".to_owned()
+                            "Espera a que se cargue el catálogo desde Cloudflare.".to_owned()
                         })?;
+                    if !pack.active {
+                        return Err("Este evento ya finalizó.".to_owned());
+                    }
                     let settings = worker_settings
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -349,6 +392,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let logout_window = window.as_weak();
     window.on_logout_clicked(move || {
         diagnostics::log("Se cerró la sesión de Minecraft.");
+        if let Err(error) = auth::forget_session() {
+            diagnostics::log(&error);
+        }
         *logout_account
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -419,7 +465,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                             account
                         }
                     };
-                    auth::upload_skin(&account, &path, variant.as_str())?;
+                    let updated = auth::upload_skin(&account, &path, variant.as_str())?;
+                    if let Some(saved) = worker_account
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .as_mut()
+                    {
+                        *saved = updated;
+                    }
                     diagnostics::log("La API de Minecraft confirmó el cambio de skin.");
                     Ok::<String, String>(account.name)
                 })();
@@ -687,7 +740,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         Ok(()) => {
                             window.set_installed_instance(false);
                             window.set_action_label("Instalar".into());
-                            window.set_settings_status("NightfallCraft se desinstaló.".into());
+                            window.set_settings_status("La instancia se desinstaló.".into());
                         }
                         Err(error) => window.set_settings_status(error.into()),
                     })
@@ -705,8 +758,110 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let restore_account = Arc::clone(&signed_in_account);
+    let restore_window = window.as_weak();
+    thread::Builder::new()
+        .name("session-restore".to_owned())
+        .spawn(move || match auth::restore_session() {
+            Ok(Some(account)) => {
+                let name = account.name.clone();
+                *restore_account
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(account);
+                if let Err(error) = restore_window.upgrade_in_event_loop(move |window| {
+                    window.set_account_name(name.into());
+                    window.set_account_connected(true);
+                }) {
+                    eprintln!("No se pudo mostrar la sesión recuperada: {error}");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => diagnostics::log(&error),
+        })?;
+
+    // Redibuja la skin y la recarga cuando cambia la cuenta o la skin.
+    let preview_account = Arc::clone(&signed_in_account);
+    let preview_window = window.as_weak();
+    let downloaded: Arc<Mutex<Option<(String, skin::Skin)>>> = Arc::new(Mutex::new(None));
+    let mut requested: Option<(String, bool)> = None;
+    let mut current: Option<skin::Skin> = None;
+    let started = std::time::Instant::now();
+    let preview_timer = slint::Timer::default();
+    preview_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(16),
+        move || {
+            let Some(window) = preview_window.upgrade() else {
+                return;
+            };
+            let wanted = preview_account
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+                .and_then(|account| account.skin.clone());
+            if wanted != requested {
+                requested = wanted.clone();
+                if let Some((url, slim)) = wanted {
+                    let target = Arc::clone(&downloaded);
+                    thread::spawn(move || match skin::download(&url, slim) {
+                        Ok(skin) => {
+                            *target
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                Some((url, skin));
+                        }
+                        Err(error) => diagnostics::log(&error),
+                    });
+                } else {
+                    current = None;
+                    window.set_skin_preview(slint::Image::default());
+                    window.set_skin_loaded(false);
+                }
+            }
+            let ready = downloaded
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some((url, skin)) = ready
+                && requested.as_ref().is_some_and(|(wanted, _)| *wanted == url)
+            {
+                current = Some(skin);
+            }
+            if let Some(skin) = &current {
+                let frame = skin::render(skin, window.get_skin_yaw(), started.elapsed().as_secs_f32());
+                window.set_skin_preview(slint::Image::from_rgba8(frame));
+                window.set_skin_loaded(true);
+            }
+        },
+    );
+
     window.run()?;
     Ok(())
+}
+
+fn show_pack(window: &MainWindow, index: usize, pack: &PackInfo, settings: &LauncherSettings) {
+    let label = if pack.active {
+        game::action_label(pack, settings)
+    } else {
+        "Finalizado"
+    };
+    window.set_selected_pack(index as i32);
+    window.set_pack_playable(pack.active);
+    window.set_pack_status(
+        if pack.active {
+            "Evento activo"
+        } else {
+            "Evento finalizado"
+        }
+        .into(),
+    );
+    window.set_pack_title(pack.name.clone().into());
+    window.set_pack_description(pack.description.clone().into());
+    window.set_pack_version(pack.version.clone().into());
+    window.set_minecraft_version(pack.minecraft_version.clone().into());
+    window.set_loader(format!("{} {}", pack.loader, pack.loader_version).into());
+    window.set_action_label(label.into());
+    window.set_installed_instance(game::instance_installed(pack, settings));
 }
 
 fn apply_settings_to_window(window: &MainWindow, preferences: &Arc<Mutex<LauncherSettings>>) {

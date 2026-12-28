@@ -9,7 +9,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::Mutex,
 };
 use url::Url;
 use zip::ZipArchive;
@@ -46,11 +46,12 @@ pub fn install_and_launch(
         } else {
             ureq::config::IpFamily::Any
         })
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
         .build();
     let agent: ureq::Agent = config.into();
 
-    set_status("Comprobando los mods publicados…");
-    sync_mods(pack, &root, &agent, &pool, &set_status)?;
+    set_status("Comprobando los archivos publicados…");
+    sync_files(pack, &root, &agent, &pool, &set_status)?;
 
     set_status("Preparando Java 17…");
     let java = ensure_java(&root, &agent)?;
@@ -147,21 +148,49 @@ fn valid_instance_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn sync_mods(
+const RESERVED_DIRS: [&str; 5] = ["assets", "libraries", "natives", "runtime", "versions"];
+
+fn safe_manifest_path(path: &str) -> bool {
+    let mut parts = path.split('/');
+    let reserved = path
+        .split('/')
+        .next()
+        .is_some_and(|first| RESERVED_DIRS.iter().any(|dir| first.eq_ignore_ascii_case(dir)));
+    !reserved
+        && parts.all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':'])
+        })
+}
+
+/// Preferencias del jugador: se instalan una vez y solo se reemplazan cuando el
+/// autor publica una versión distinta de ese archivo.
+fn is_personal_file(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    matches!(
+        path.as_str(),
+        "options.txt"
+            | "optionsof.txt"
+            | "optionsshaders.txt"
+            | "config/oculus.properties"
+            | "config/embeddium-options.json"
+            | "config/chloride-client.json"
+    ) || (path.starts_with("config/")
+        && (path.ends_with("-client.toml") || path.ends_with("-client.properties")))
+        || path.starts_with("config/jei/")
+        || path.starts_with("config/voicechat/")
+        || (path.starts_with("shaderpacks/") && path.ends_with(".txt"))
+}
+
+fn sync_files(
     pack: &PackInfo,
     root: &Path,
     agent: &ureq::Agent,
     pool: &rayon::ThreadPool,
     set_status: &(impl Fn(&str) + Sync),
 ) -> Result<(), String> {
-    set_status("Consultando el manifiesto de NightfallCraft…");
-    let mut manifest_url = Url::parse(&pack.manifest_url)
+    set_status(&format!("Consultando el manifiesto de {}…", pack.name));
+    let manifest_url = Url::parse(&pack.manifest_url)
         .map_err(|error| format!("La URL del manifiesto no es válida: {error}"))?;
-    if manifest_url.scheme() != "https"
-        || manifest_url.host_str() != Some("pub-a082cd450cbb482897cfd0ec918773a2.r2.dev")
-    {
-        return Err("El manifiesto no está en el origen HTTPS esperado.".to_owned());
-    }
     let manifest = fetch_json(agent, manifest_url.as_str(), MAX_JSON_BYTES)?;
     if manifest["id"].as_str() != Some(pack.id.as_str()) {
         return Err("El manifiesto no coincide con la instancia seleccionada.".to_owned());
@@ -172,117 +201,122 @@ fn sync_mods(
         return Err("Las versiones del manifiesto y del catálogo no coinciden.".to_owned());
     }
 
-    let parent = manifest_url
-        .path_segments()
-        .ok_or_else(|| "La URL del manifiesto no tiene una ruta de archivos.".to_owned())?
-        .take(
-            manifest_url
-                .path_segments()
-                .map_or(0, Iterator::count)
-                .saturating_sub(1),
-        )
-        .collect::<Vec<_>>()
-        .join("/");
-    let base_url = Url::parse(&format!("https://{}/", manifest_url.host_str().unwrap()))
-        .map_err(|error| error.to_string())?
-        .join(&format!("{parent}/"))
-        .map_err(|error| format!("No se pudo resolver el directorio de mods: {error}"))?;
-
-    let mods = manifest["files"]
+    // Una entrada inválida detiene todo: nunca se borra con una lista incompleta.
+    let files = manifest["files"]
         .as_array()
         .ok_or_else(|| "El manifiesto no contiene una lista de archivos.".to_owned())?
         .iter()
-        .filter_map(|file| {
-            let path = file["path"].as_str()?;
-            let mut pieces = Path::new(path).components();
-            let first = pieces.next()?;
-            let second = pieces.next()?;
-            if pieces.next().is_some()
-                || first.as_os_str() != "mods"
-                || !second
-                    .as_os_str()
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .ends_with(".jar")
-            {
-                return None;
-            }
-            let filename = second.as_os_str().to_string_lossy().into_owned();
-            let hash = file["sha1"].as_str()?.to_ascii_lowercase();
-            if hash.len() != 40 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return None;
-            }
-            let size = file["size"].as_u64()?;
-            Some((filename, hash, size))
+        .map(|file| {
+            let path = file["path"]
+                .as_str()
+                .filter(|path| safe_manifest_path(path))
+                .ok_or_else(|| format!("Ruta no válida en el manifiesto: {}", file["path"]))?;
+            let hash = file["sha1"]
+                .as_str()
+                .filter(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| format!("SHA-1 no válido para {path}"))?;
+            let size = file["size"]
+                .as_u64()
+                .ok_or_else(|| format!("Tamaño no válido para {path}"))?;
+            Ok((path.to_owned(), hash.to_ascii_lowercase(), size))
         })
-        .collect::<Vec<_>>();
-    if mods.is_empty() {
-        return Err("El manifiesto no contiene mods JAR descargables.".to_owned());
+        .collect::<Result<Vec<_>, String>>()?;
+    if files.is_empty() {
+        return Err("El manifiesto no contiene archivos.".to_owned());
     }
 
-    let total_mods = mods.len();
-    let completed_mods = Mutex::new(0_usize);
-    set_status(&format!("Revisando mods: 0/{total_mods}…"));
-    let mods_dir = root.join("mods");
-    fs::create_dir_all(&mods_dir)
-        .map_err(|error| format!("No se pudo crear la carpeta mods: {error}"))?;
-    let base_url = Arc::new(base_url);
+    let applied_path = root.join(".bx-applied.json");
+    let applied: std::collections::HashMap<String, String> = fs::read(&applied_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+
+    let total = files.len();
+    let completed = Mutex::new(0_usize);
+    set_status(&format!("Revisando archivos: 0/{total}…"));
     pool.install(|| {
-        mods.par_iter().try_for_each(|(filename, hash, size)| {
-            let completed = completed_mods
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            set_status(&format!(
-                "Verificando mods {}/{total_mods}: {filename}",
-                *completed
-            ));
-            drop(completed);
+        files.par_iter().try_for_each(|(path, hash, size)| {
+            let mut url = manifest_url.clone();
+            url.path_segments_mut()
+                .map_err(|()| "La URL del manifiesto no admite rutas.".to_owned())?
+                .pop()
+                .extend(path.split('/'));
+            let destination = root.join(path);
+            // Sin registro previo, el archivo existente se considera del jugador.
+            let keep_player_copy = is_personal_file(path)
+                && destination.is_file()
+                && applied.get(path).is_none_or(|previous| previous == hash);
+            if !keep_player_copy {
+                download_verified(agent, url.as_str(), &destination, Some(hash), Some(*size))
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
 
-            let destination = mods_dir.join(filename);
-            let relative = format!("mods/{filename}");
-            let url = base_url
-                .join(&relative)
-                .map_err(|error| format!("URL de mod no válida: {error}"))?;
-            download_verified(agent, url.as_str(), &destination, Some(hash), Some(*size))
-                .map_err(|error| format!("{}: {error}", filename))?;
-
-            let mut completed = completed_mods
+            let mut completed = completed
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             *completed += 1;
-            set_status(&format!("Mods verificados: {}/{total_mods}", *completed));
+            set_status(&format!("Archivos verificados: {}/{total}", *completed));
             Ok::<(), String>(())
         })
     })
     .map_err(|error: String| format!("No se pudo sincronizar el modpack: {error}"))?;
 
-    let expected = mods
+    let published = files
         .iter()
-        .map(|(filename, _, _)| filename.as_str())
+        .filter(|(path, _, _)| is_personal_file(path))
+        .map(|(path, hash, _)| (path.clone(), hash.clone()))
+        .collect::<std::collections::HashMap<_, _>>();
+    let bytes = serde_json::to_vec(&published)
+        .map_err(|error| format!("No se pudo preparar el registro de ajustes: {error}"))?;
+    fs::write(&applied_path, bytes)
+        .map_err(|error| format!("No se pudo guardar el registro de ajustes: {error}"))?;
+
+    let expected = files
+        .iter()
+        .map(|(path, _, _)| path.to_lowercase())
         .collect::<HashSet<_>>();
-    for existing in fs::read_dir(&mods_dir)
-        .map_err(|error| format!("No se pudo revisar la carpeta mods: {error}"))?
-    {
-        let existing = existing.map_err(|error| error.to_string())?;
-        let path = existing.path();
-        if path.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("jar"))
-            && !expected.contains(existing.file_name().to_string_lossy().as_ref())
+    remove_unlisted(root, "mods", "jar", false, &expected)?;
+    // shaderpacks es libre: cada jugador puede usar los shaders que quiera.
+    remove_unlisted(root, "resourcepacks", "zip", true, &expected)
+}
+
+/// Quita de `folder` los archivos con `extension` (y, si se pide, las carpetas)
+/// que no aparecen en el manifiesto.
+fn remove_unlisted(
+    root: &Path,
+    folder: &str,
+    extension: &str,
+    remove_directories: bool,
+    expected: &HashSet<String>,
+) -> Result<(), String> {
+    let directory = root.join(folder);
+    if !directory.is_dir() {
+        return Ok(());
+    }
+    let fail = |error: io::Error| format!("No se pudo limpiar {folder}: {error}");
+    for entry in fs::read_dir(&directory).map_err(fail)? {
+        let entry = entry.map_err(fail)?;
+        let relative = format!("{folder}/{}", entry.file_name().to_string_lossy()).to_lowercase();
+        if entry.file_type().map_err(fail)?.is_dir() {
+            let prefix = format!("{relative}/");
+            if remove_directories && !expected.iter().any(|path| path.starts_with(&prefix)) {
+                fs::remove_dir_all(entry.path()).map_err(fail)?;
+            }
+        } else if entry
+            .path()
+            .extension()
+            .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+            && !expected.contains(&relative)
         {
-            fs::remove_file(&path)
-                .map_err(|error| format!("No se pudo retirar un mod no publicado: {error}"))?;
+            fs::remove_file(entry.path()).map_err(fail)?;
         }
     }
-
-    manifest_url.set_fragment(None);
     Ok(())
 }
 
 fn ensure_java(root: &Path, agent: &ureq::Agent) -> Result<PathBuf, String> {
     if let Some(java) = find_java_on_path() {
-        if java_version(&java).is_ok_and(|version| version >= 17) {
+        if java_version(&java).is_ok_and(|version| version == 17) {
             return Ok(java);
         }
     }
@@ -716,10 +750,17 @@ fn launch_game(
     settings: &LauncherSettings,
 ) -> Result<Child, String> {
     let minecraft_version = required_json_string(forge, "inheritsFrom")?;
-    let game_jar = root
+    let base_jar = root
         .join("versions")
         .join(&minecraft_version)
         .join(format!("{minecraft_version}.jar"));
+    // Forge ignora en el classpath el jar que lleva su propio id de versión.
+    let game_jar = root
+        .join("versions")
+        .join(version_id)
+        .join(format!("{version_id}.jar"));
+    fs::copy(&base_jar, &game_jar)
+        .map_err(|error| format!("No se pudo preparar el jar del juego: {error}"))?;
     let mut classpath = libraries
         .iter()
         .map(|path| path.to_string_lossy().into_owned())
@@ -1008,7 +1049,24 @@ fn extract_zip_safely(archive_path: &Path, destination: &Path) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::valid_instance_id;
+    use super::{is_personal_file, safe_manifest_path, valid_instance_id};
+
+    #[test]
+    fn separates_player_preferences_from_official_files() {
+        assert!(is_personal_file("config/oculus.properties"));
+        assert!(is_personal_file("config/epicfight-client.toml"));
+        assert!(!is_personal_file("config/epicfight-common.toml"));
+        assert!(!is_personal_file("mods/a.jar"));
+    }
+
+    #[test]
+    fn rejects_unsafe_manifest_paths() {
+        assert!(safe_manifest_path("resourcepacks/§9Pack #1.zip"));
+        assert!(!safe_manifest_path("../fuera.txt"));
+        assert!(!safe_manifest_path("mods//a.jar"));
+        assert!(!safe_manifest_path("C:/a.jar"));
+        assert!(!safe_manifest_path("versions/a.json"));
+    }
 
     #[test]
     fn accepts_versioned_instance_ids_without_path_traversal() {

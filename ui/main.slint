@@ -1,9 +1,23 @@
 import { SettingsPanel } from "settings.slint";
 
+export struct PackCard {
+    title: string,
+    info: string,
+    active: bool,
+}
+
 export component MainWindow inherits Window {
+    in-out property <[PackCard]> packs;
+    in-out property <int> selected-pack: 0;
+    in-out property <image> skin-preview;
+    in-out property <bool> skin-loaded: false;
+    in-out property <float> skin-yaw: 0.5;
+    private property <float> yaw-start;
+    in-out property <bool> pack-playable: false;
+    callback pack-selected(int);
     in-out property <string> connection-status: "Conectando…";
-    in-out property <string> pack-status: "Buscando NightfallCraft…";
-    in-out property <string> pack-title: "NightfallCraft";
+    in-out property <string> pack-status: "Cargando catálogo…";
+    in-out property <string> pack-title: "BX Community";
     in-out property <string> pack-description: "Consulta el catálogo para ver los datos publicados.";
     in-out property <string> pack-version: "—";
     in-out property <string> minecraft-version: "—";
@@ -144,7 +158,7 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle {
-                    height: 174px;
+                    height: 320px;
                     border-radius: 14px;
                     border-width: 1px;
                     border-color: #203341;
@@ -163,8 +177,8 @@ export component MainWindow inherits Window {
                             vertical-stretch: 1;
                             border-radius: 11px;
                             background: #152a33;
-                            Text {
-                                text: root.account-connected ? "●" : "BX";
+                            if !root.skin-loaded: Text {
+                                text: "BX";
                                 color: #59d7bd;
                                 font-size: 27px;
                                 font-weight: 800;
@@ -172,6 +186,23 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                                 width: parent.width;
                                 height: parent.height;
+                            }
+                            if root.skin-loaded: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.skin-preview;
+                                image-fit: contain;
+                                image-rendering: pixelated;
+                            }
+                            TouchArea {
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down) {
+                                        root.yaw-start = root.skin-yaw;
+                                    }
+                                }
+                                moved => {
+                                    root.skin-yaw = root.yaw-start + (self.mouse-x - self.pressed-x) / 1px * 0.02;
+                                }
                             }
                         }
                         Rectangle {
@@ -471,7 +502,7 @@ export component MainWindow inherits Window {
                                 width: 190px;
                                 height: 44px;
                                 border-radius: 10px;
-                                background: root.action-enabled ? #52cf83 : #345c49;
+                                background: root.action-enabled && root.pack-playable ? #52cf83 : #345c49;
                                 Text {
                                     text: root.action-label;
                                     color: #071710;
@@ -483,7 +514,7 @@ export component MainWindow inherits Window {
                                     height: parent.height;
                                 }
                                 TouchArea {
-                                    enabled: root.action-enabled;
+                                    enabled: root.action-enabled && root.pack-playable;
                                     clicked => { root.play-clicked(); }
                                 }
                             }
@@ -508,7 +539,7 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Text {
-                        text: "1 instancia conectada";
+                        text: root.packs.length + " en el catálogo";
                         color: #74869a;
                         font-size: 10px;
                         vertical-alignment: center;
@@ -520,95 +551,36 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     spacing: 12px;
 
-                    Rectangle {
+                    for pack[index] in root.packs: Rectangle {
                         horizontal-stretch: 1;
                         border-radius: 14px;
                         border-width: 1px;
-                        border-color: #347b6c;
-                        background: #13272d;
+                        border-color: index == root.selected-pack ? #57d8bd : #1c2b39;
+                        background: index == root.selected-pack ? #13272d : #101a25;
                         VerticalLayout {
                             padding: 16px;
                             spacing: 8px;
                             Text {
-                                text: "DISPONIBLE";
-                                color: #75dfc5;
+                                text: pack.active ? "DISPONIBLE" : "FINALIZADO";
+                                color: pack.active ? #75dfc5 : #65788a;
                                 font-size: 8px;
                                 font-weight: 800;
                             }
                             Rectangle { vertical-stretch: 1; }
                             Text {
-                                text: root.pack-title;
+                                text: pack.title;
                                 color: #f0f5f7;
                                 font-size: 14px;
                                 font-weight: 700;
                                 wrap: word-wrap;
                             }
                             Text {
-                                text: root.minecraft-version + " · " + root.loader;
+                                text: pack.info;
                                 color: #8fa3ae;
                                 font-size: 9px;
                             }
                         }
-                    }
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: 14px;
-                        border-width: 1px;
-                        border-color: #1c2b39;
-                        background: #101a25;
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            Text {
-                                text: "PRÓXIMAMENTE";
-                                color: #65788a;
-                                font-size: 8px;
-                                font-weight: 800;
-                            }
-                            Rectangle { vertical-stretch: 1; }
-                            Text {
-                                text: "Nuevo modpack";
-                                color: #a7b4c0;
-                                font-size: 13px;
-                                font-weight: 600;
-                            }
-                            Text {
-                                text: "Aún no publicado en el catálogo";
-                                color: #6f8193;
-                                font-size: 9px;
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: 14px;
-                        border-width: 1px;
-                        border-color: #1c2b39;
-                        background: #101a25;
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            Text {
-                                text: "PRÓXIMAMENTE";
-                                color: #65788a;
-                                font-size: 8px;
-                                font-weight: 800;
-                            }
-                            Rectangle { vertical-stretch: 1; }
-                            Text {
-                                text: "Otro mundo";
-                                color: #a7b4c0;
-                                font-size: 13px;
-                                font-weight: 600;
-                            }
-                            Text {
-                                text: "Aún no publicado en el catálogo";
-                                color: #6f8193;
-                                font-size: 9px;
-                            }
-                        }
+                        TouchArea { clicked => { root.pack-selected(index); } }
                     }
                 }
 
