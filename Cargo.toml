@@ -21,6 +21,10 @@ rayon = "1.11"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 rfd = "0.15"
+png = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

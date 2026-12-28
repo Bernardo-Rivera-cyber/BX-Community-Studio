@@ -4,13 +4,7 @@ Launcher de Minecraft en Rust y Slint para Windows. Consulta el catálogo públi
 
 ## Estado actual
 
-Al abrirse, la ventana consulta en segundo plano el catálogo:
-
-```text
-https://pub-a082cd450cbb482897cfd0ec918773a2.r2.dev/modpacks-servers/NightfallCraft%20-%20The%20Casket%201.9/catalog.json
-```
-
-El nombre, la descripción, la versión, Minecraft y el cargador se leen de la respuesta real. Si la consulta falla, la instancia no aparece como disponible.
+Al abrirse, la ventana consulta en segundo plano `catalog.json` en la raíz del bucket y muestra una tarjeta por modpack. Los que tienen `active: false` se ven como finalizados y no se pueden descargar.
 
 La pantalla principal muestra los datos reales de NightfallCraft, usa el fondo de mundo proporcionado y presenta tarjetas reservadas para futuras instancias. **Instalar**, **Actualizar** y **Jugar** comparten el flujo de inicio: abre la autenticación oficial de Microsoft en el navegador, valida la licencia y el perfil de Minecraft, sincroniza los mods `.jar`, prepara Java 17 y Forge, descarga los archivos oficiales de Minecraft y abre el juego.
 
@@ -71,7 +65,7 @@ El código de BX Community Studio no incluye una licencia de reutilización. Sli
 
 ## Alcance conocido
 
-- La sincronización administra únicamente archivos `.jar` directamente dentro de `mods`; no sincroniza `config`, shaders, resource packs ni otros archivos del modpack.
+- Se descargan y verifican todos los archivos del manifiesto. Solo se eliminan sobrantes en `mods` (`.jar`), `resourcepacks` y `shaderpacks` (`.zip` y carpetas); los extras en `config` o `kubejs` no se borran.
 - La cuenta no se guarda en disco: hay que iniciar sesión de nuevo al cerrar el launcher.
 - El primer inicio descarga Java, Forge, Minecraft y sus recursos; requiere conexión y espacio libre. El juego usará recursos adicionales mientras esté abierto.
 - El acceso depende de que Microsoft/Minecraft acepte el Client ID y de que la cuenta tenga una licencia válida de Java Edition.
