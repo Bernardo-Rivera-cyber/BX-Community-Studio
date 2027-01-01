@@ -2,8 +2,8 @@
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-pub const WIDTH: u32 = 190;
-pub const HEIGHT: u32 = 270;
+pub const WIDTH: u32 = 260;
+pub const HEIGHT: u32 = 370;
 
 pub struct Skin {
     pixels: Vec<u8>,
@@ -54,6 +54,20 @@ fn decode(bytes: &[u8], slim: bool) -> Result<Skin, String> {
         legacy: height == 32,
         slim,
     })
+}
+
+/// Rostro (cabeza + capa del sombrero) para el avatar del perfil.
+pub fn face(skin: &Skin) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(8, 8);
+    for (index, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (index % 8, index / 8 + 8);
+        let base = (y * 64 + x + 8) * 4;
+        let hat = (y * 64 + x + 40) * 4;
+        let source = if !skin.legacy && skin.pixels[hat + 3] > 127 { hat } else { base };
+        let c = &skin.pixels[source..source + 3];
+        *pixel = Rgba8Pixel { r: c[0], g: c[1], b: c[2], a: 255 };
+    }
+    buffer
 }
 
 struct Part {

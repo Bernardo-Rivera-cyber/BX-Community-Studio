@@ -1,7 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
-    path::PathBuf,
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -18,9 +17,10 @@ pub fn log(message: &str) {
 }
 
 fn append_entry(message: &str) -> io::Result<()> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA no está definido"))?;
-    let directory = PathBuf::from(local_app_data).join("BXCommunityStudio");
+    let base = crate::settings::data_dir().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "no hay carpeta de datos")
+    })?;
+    let directory = base.join("BXCommunityStudio");
     fs::create_dir_all(&directory)?;
 
     let elapsed = SystemTime::now()

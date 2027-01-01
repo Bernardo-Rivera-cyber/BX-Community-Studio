@@ -16,7 +16,10 @@ use zip::ZipArchive;
 
 const MOJANG_VERSION_MANIFEST: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+#[cfg(windows)]
 const ADOPTIUM_JRE_API: &str = "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse";
+#[cfg(not(windows))]
+const ADOPTIUM_JRE_API: &str = "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse";
 const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -122,9 +125,8 @@ fn instance_root(id: &str, installation_dir: &Path) -> Result<PathBuf, String> {
     if !valid_instance_id(id) {
         return Err("El ID de la instancia no es válido.".to_owned());
     }
-    let legacy_root = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .ok_or_else(|| "Windows no definió LOCALAPPDATA.".to_owned())?
+    let legacy_root = crate::settings::data_dir()
+        .ok_or_else(|| "No se encontró la carpeta de datos.".to_owned())?
         .join("BXCommunityStudio")
         .join("instances")
         .join(id);
@@ -339,13 +341,13 @@ fn ensure_java(root: &Path, agent: &ureq::Agent) -> Result<PathBuf, String> {
     let checksum = package["checksum"]
         .as_str()
         .ok_or_else(|| "Adoptium no publicó el SHA-256 del runtime.".to_owned())?;
-    let archive_path = root.join("runtime").join("java17.zip");
+    let archive_path = root.join("runtime").join("java17.download");
     download_verified_sha256(agent, url, &archive_path, checksum)?;
-    extract_zip_safely(&archive_path, &runtime_dir)?;
+    extract_runtime(&archive_path, &runtime_dir)?;
     fs::remove_file(&archive_path)
         .map_err(|error| format!("No se pudo retirar el archivo temporal de Java: {error}"))?;
     find_java_executable(&runtime_dir)
-        .ok_or_else(|| "El runtime descargado no contiene java.exe.".to_owned())
+        .ok_or_else(|| "El runtime descargado no contiene Java.".to_owned())
 }
 
 fn find_java_on_path() -> Option<PathBuf> {
@@ -373,7 +375,7 @@ fn find_java_executable(root: &Path) -> Option<PathBuf> {
 }
 
 fn java_version(java: &Path) -> Result<u32, String> {
-    let output = Command::new(java)
+    let output = quiet_command(java.as_ref())
         .arg("-version")
         .output()
         .map_err(|error| format!("No se pudo ejecutar Java: {error}"))?;
@@ -411,7 +413,7 @@ fn install_forge_if_missing(
         fs::write(&profiles, br#"{"profiles":{},"settings":{},"version":3}"#)
             .map_err(|error| format!("No se pudo preparar Forge: {error}"))?;
     }
-    let output = Command::new(java)
+    let output = quiet_command(java.as_ref())
         .arg("-jar")
         .arg(&installer)
         .arg("--installClient")
@@ -832,7 +834,7 @@ fn launch_game(
         .append(true)
         .open(logs_dir.join("launcher-stderr.log"))
         .map_err(|error| format!("No se pudo guardar los errores de Java: {error}"))?;
-    let child = Command::new(java)
+    let child = quiet_command(java.as_ref())
         .args(arguments)
         .current_dir(root)
         .stdout(Stdio::from(stdout))
@@ -1011,6 +1013,37 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
+#[cfg(windows)]
+fn extract_runtime(archive: &Path, destination: &Path) -> Result<(), String> {
+    extract_zip_safely(archive, destination)
+}
+
+/// En Linux Adoptium publica .tar.gz; `unpack` rechaza rutas fuera del destino.
+#[cfg(not(windows))]
+fn extract_runtime(archive: &Path, destination: &Path) -> Result<(), String> {
+    let file = File::open(archive).map_err(|error| error.to_string())?;
+    if destination.exists() {
+        fs::remove_dir_all(destination).map_err(|error| error.to_string())?;
+    }
+    fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    tar::Archive::new(flate2::read::GzDecoder::new(file))
+        .unpack(destination)
+        .map_err(|error| format!("No se pudo extraer Java: {error}"))
+}
+
+/// Evita que Java abra una ventana de consola en Windows.
+fn quiet_command(program: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+#[cfg(windows)]
 fn extract_zip_safely(archive_path: &Path, destination: &Path) -> Result<(), String> {
     let file = File::open(archive_path).map_err(|error| error.to_string())?;
     let mut archive = ZipArchive::new(file)

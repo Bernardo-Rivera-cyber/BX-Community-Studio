@@ -97,9 +97,22 @@ impl LauncherSettings {
     }
 }
 
+/// Carpeta base de datos del usuario: LOCALAPPDATA en Windows y XDG en Linux.
+pub fn data_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+    }
+}
+
 pub fn default_installation_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("BXCommunityStudio")
 }
@@ -111,11 +124,8 @@ pub fn maximum_memory_mb() -> u32 {
 }
 
 fn settings_file_path() -> Result<PathBuf, String> {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| "Windows no definió LOCALAPPDATA.".to_owned())?;
-    Ok(PathBuf::from(local)
-        .join("BXCommunityStudio")
-        .join(SETTINGS_FILE))
+    let base = data_dir().ok_or_else(|| "No se encontró la carpeta de datos.".to_owned())?;
+    Ok(base.join("BXCommunityStudio").join(SETTINGS_FILE))
 }
 
 #[cfg(windows)]

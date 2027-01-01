@@ -6,6 +6,74 @@ export struct PackCard {
     active: bool,
 }
 
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 34px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: primary ? #8dff9a : #ffffff30;
+    background: !enabled ? #2a3a2e : primary ? (ta.has-hover ? #55f06c : #38d955) : (ta.has-hover ? #2b3a30e0 : #141c18cc);
+    Text {
+        text: root.text;
+        color: root.primary && root.enabled ? #04210a : #eef6ef;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PackTile inherits Rectangle {
+    in property <PackCard> pack;
+    in property <bool> selected;
+    in property <string> action;
+    in property <bool> enabled;
+    callback choose();
+    callback run();
+    width: 344px;
+    height: 176px;
+    border-radius: 14px;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? #4cf06a : #ffffff28;
+    background: @linear-gradient(160deg, #24543a 0%, #101a16 55%, #1c1230 100%);
+    TouchArea { clicked => { root.choose(); } }
+    Text {
+        x: 16px; y: 14px;
+        text: pack.active ? "● DISPONIBLE" : "● FINALIZADO";
+        color: pack.active ? #7dff91 : #ff8b8b;
+        font-size: 10px;
+        font-weight: 800;
+    }
+    Text {
+        x: 16px; y: 70px; width: parent.width - 32px;
+        text: pack.title;
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 800;
+        overflow: elide;
+    }
+    Text {
+        x: 16px; y: 96px;
+        text: pack.info;
+        color: #b9c9bd;
+        font-size: 11px;
+    }
+    Btn {
+        x: 16px; y: 126px; width: 130px;
+        text: !pack.active ? "Finalizado" : root.selected ? root.action : "Seleccionar";
+        primary: pack.active && root.selected;
+        enabled: pack.active && (!root.selected || root.enabled);
+        clicked => {
+            if (root.selected) { root.run(); } else { root.choose(); }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     in-out property <[PackCard]> packs;
     in-out property <int> selected-pack: 0;
@@ -66,547 +134,257 @@ export component MainWindow inherits Window {
     callback setting-uninstall-confirmed(bool);
     callback settings-close-clicked();
 
+    in-out property <image> avatar;
+    private property <int> page: 0;
+    private property <bool> menu-open;
+    private property <bool> loading: true;
+    private property <float> progress: 0;
+
     title: "BX Community Studio";
     width: 1360px;
     height: 860px;
-    background: #080e17;
+    background: #060a08;
 
-    HorizontalLayout {
-        width: parent.width;
-        height: parent.height;
-        spacing: 0px;
-
-        Rectangle {
-            width: 258px;
-            background: #0d1521;
-
-            VerticalLayout {
-                width: parent.width;
-                height: parent.height;
-                padding: 20px;
-                spacing: 18px;
-
-                HorizontalLayout {
-                    height: 50px;
-                    spacing: 12px;
-
-                    Rectangle {
-                        width: 42px;
-                        height: 42px;
-                        border-radius: 13px;
-                        background: #57d8bd;
-                        Text {
-                            text: "BX";
-                            color: #07131b;
-                            font-size: 16px;
-                            font-weight: 800;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            width: parent.width;
-                            height: parent.height;
-                        }
-                    }
-                    VerticalLayout {
-                        spacing: 1px;
-                        Text {
-                            text: "BX Community";
-                            color: #f2f6fa;
-                            font-size: 14px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "STUDIO";
-                            color: #687b90;
-                            font-size: 9px;
-                            font-weight: 700;
-                        }
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: #1b2938;
-                }
-
-                Rectangle {
-                    height: 44px;
-                    border-radius: 10px;
-                    background: root.settings-visible ? #111c28 : #172832;
-                    HorizontalLayout {
-                        padding-left: 13px;
-                        spacing: 11px;
-                        Text {
-                            text: "01";
-                            color: #57d8bd;
-                            font-size: 10px;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "Inicio";
-                            color: #e5edf4;
-                            font-size: 13px;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.settings-clicked(false); } }
-                    }
-                }
-
-                Rectangle {
-                    vertical-stretch: 1;
-                }
-
-                Rectangle {
-                    height: 320px;
-                    border-radius: 14px;
-                    border-width: 1px;
-                    border-color: #203341;
-                    background: #111e2b;
-
-                    VerticalLayout {
-                        padding: 13px;
-                        spacing: 10px;
-                        Text {
-                            text: "TU PERFIL";
-                            color: #77899c;
-                            font-size: 9px;
-                            font-weight: 700;
-                        }
-                        Rectangle {
-                            vertical-stretch: 1;
-                            border-radius: 11px;
-                            background: #152a33;
-                            if !root.skin-loaded: Text {
-                                text: "BX";
-                                color: #59d7bd;
-                                font-size: 27px;
-                                font-weight: 800;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                width: parent.width;
-                                height: parent.height;
-                            }
-                            if root.skin-loaded: Image {
-                                width: parent.width;
-                                height: parent.height;
-                                source: root.skin-preview;
-                                image-fit: contain;
-                                image-rendering: pixelated;
-                            }
-                            TouchArea {
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down) {
-                                        root.yaw-start = root.skin-yaw;
-                                    }
-                                }
-                                moved => {
-                                    root.skin-yaw = root.yaw-start + (self.mouse-x - self.pressed-x) / 1px * 0.02;
-                                }
-                            }
-                        }
-                        Rectangle {
-                            height: 38px;
-                            border-radius: 9px;
-                            background: #1a3039;
-                            Text {
-                                text: "Cambiar skin";
-                                color: #dce8ee;
-                                font-size: 12px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                width: parent.width;
-                                height: parent.height;
-                            }
-                            TouchArea {
-                                clicked => { root.skin-clicked(); }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    height: 42px;
-                    border-radius: 10px;
-                    background: root.settings-visible ? #172832 : #111c28;
-                    HorizontalLayout {
-                        padding-left: 13px;
-                        spacing: 11px;
-                        Text {
-                            text: "02";
-                            color: #64788c;
-                            font-size: 10px;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "Ajustes";
-                            color: root.settings-visible ? #e5edf4 : #77899c;
-                            font-size: root.settings-visible ? 13px : 12px;
-                            font-weight: root.settings-visible ? 600 : 400;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: root.settings-visible ? "02" : "";
-                            color: #57d8bd;
-                            font-size: 10px;
-                            vertical-alignment: center;
-                        }
-                    }
-                    TouchArea { clicked => { root.settings-clicked(true); } }
-                }
-
-                Rectangle {
-                    height: 162px;
-                    border-radius: 12px;
-                    border-width: 1px;
-                    border-color: #1c2a3a;
-                    background: #101a29;
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 7px;
-                            Rectangle {
-                                width: 7px;
-                                height: 7px;
-                                border-radius: 4px;
-                                background: root.account-connected ? #59d7bd : #f2b85c;
-                            }
-                            Text {
-                                text: root.account-connected ? root.account-name : "Sin cuenta";
-                                color: #eff4f8;
-                                font-size: 11px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-                        Text {
-                            text: root.account-connected ? "Cuenta Microsoft" : "Conecta tu cuenta para jugar";
-                            color: #8192a5;
-                            font-size: 10px;
-                            wrap: word-wrap;
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: #202d3b;
-                        }
-                        Rectangle {
-                            height: 28px;
-                            Text {
-                                text: root.account-connected ? "Cerrar sesión" : "Agregar cuenta Microsoft";
-                                color: #c7d4de;
-                                font-size: 10px;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                clicked => {
-                                    if (root.account-connected) {
-                                        root.logout-clicked();
-                                    } else {
-                                        root.login-clicked();
-                                    }
-                                }
-                            }
-                        }
+    // Barra lateral
+    Rectangle {
+        x: 0; width: 230px;
+        background: @linear-gradient(180deg, #0c1c12 0%, #07100a 60%, #0d2a14 100%);
+        Text {
+            x: 22px; y: 24px;
+            text: "BX Launcher";
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 900;
+        }
+        for item[i] in ["Inicio", "Modpacks", "Ajustes"]: Rectangle {
+            property <bool> current: i == 2 ? root.settings-visible : !root.settings-visible && root.page == i;
+            x: 12px; y: 90px + i * 62px;
+            width: 206px; height: 52px;
+            border-radius: 12px;
+            border-width: current ? 1px : 0px;
+            border-color: #4cf06a;
+            background: current ? #1f7a34aa : nav.has-hover ? #ffffff14 : transparent;
+            Text {
+                x: 20px;
+                text: item;
+                color: #f1f7f2;
+                font-size: 15px;
+                font-weight: 700;
+            }
+            nav := TouchArea {
+                clicked => {
+                    if (i == 2) {
+                        root.settings-clicked(true);
+                    } else {
+                        root.page = i;
+                        root.settings-clicked(false);
                     }
                 }
             }
         }
-
         Rectangle {
-            width: 1102px;
-            background: #080e17;
-
-            if !root.settings-visible: VerticalLayout {
-                width: parent.width;
-                height: parent.height;
-                padding: 30px;
-                spacing: 18px;
-
-                HorizontalLayout {
-                    height: 42px;
-                    horizontal-stretch: 1;
-                    spacing: 10px;
-                    VerticalLayout {
-                        spacing: 0px;
-                        Text {
-                            text: "BX COMMUNITY STUDIO";
-                            color: #eff5f8;
-                            font-size: 15px;
-                            font-weight: 800;
-                        }
-                        Text {
-                            text: "Tus mundos, siempre al día";
-                            color: #718398;
-                            font-size: 10px;
-                        }
-
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Rectangle {
-                        width: 190px;
-                        height: 30px;
-                        border-radius: 15px;
-                        border-width: 1px;
-                        border-color: #23443f;
-                        background: #10211f;
-                        HorizontalLayout {
-                            spacing: 7px;
-                            padding-left: 10px;
-                            Rectangle {
-                                width: 6px;
-                                height: 6px;
-                                border-radius: 3px;
-                                background: #59d7bd;
-                            }
-                            Text {
-                                text: root.connection-status;
-                                color: #8fe3d2;
-                                font-size: 9px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
+            x: 12px; y: parent.height - 150px;
+            width: 206px; height: 134px;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: #ffffff22;
+            background: #0e1712cc;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text { text: "Ajustes rápidos"; color: #ffffff; font-size: 12px; font-weight: 800; }
+                Btn {
+                    text: "Pantalla completa: " + (root.setting-fullscreen ? "Sí" : "No");
+                    clicked => { root.setting-fullscreen-changed(!root.setting-fullscreen); }
                 }
-
-                Rectangle {
-                    vertical-stretch: 1;
-                    horizontal-stretch: 1;
-                    min-height: 360px;
-                    border-radius: 20px;
-                    border-width: 1px;
-                    border-color: #26394a;
-                    background: #101b28;
-
-                    Image {
-                        x: 1px;
-                        y: 1px;
-                        width: parent.width - 2px;
-                        height: parent.height - 2px;
-                        source: @image-url("../assets/backgrounds/nightfallcraft.jpg");
-                        image-fit: cover;
-                    }
-
-                    Rectangle {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: parent.height;
-                        background: #07121ba8;
-                    }
-
-                    Rectangle {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width * 0.66;
-                        height: parent.height;
-                        background: #08121bd8;
-                    }
-
-                    VerticalLayout {
-                        width: parent.width;
-                        height: parent.height;
-                        padding: 30px;
-                        spacing: 14px;
-
-                        HorizontalLayout {
-                            height: 20px;
-                            spacing: 7px;
-                            Rectangle {
-                                width: 6px;
-                                height: 6px;
-                                border-radius: 3px;
-                                background: #59d7bd;
-                            }
-                            Text {
-                                text: root.pack-status;
-                                color: #8fe3d2;
-                                font-size: 9px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        Text {
-                            text: root.pack-title;
-                            color: #f4f7fa;
-                            font-size: 35px;
-                            font-weight: 800;
-                            wrap: word-wrap;
-                            max-height: 88px;
-                        }
-                        Text {
-                            text: root.pack-description;
-                            color: #a0afbd;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                            max-width: 490px;
-                        }
-
-                        HorizontalLayout {
-                            height: 28px;
-                            horizontal-stretch: 1;
-                            spacing: 7px;
-                            Rectangle {
-                                width: 98px;
-                                border-radius: 7px;
-                                background: #192834;
-                                Text {
-                                    text: "V " + root.pack-version;
-                                    color: #cbd7e0;
-                                    font-size: 9px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: parent.width;
-                                    height: parent.height;
-                                }
-                            }
-                            Rectangle {
-                                width: 112px;
-                                border-radius: 7px;
-                                background: #192834;
-                                Text {
-                                    text: "MC " + root.minecraft-version;
-                                    color: #cbd7e0;
-                                    font-size: 9px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: parent.width;
-                                    height: parent.height;
-                                }
-                            }
-                            Rectangle {
-                                width: 112px;
-                                border-radius: 7px;
-                                background: #192834;
-                                Text {
-                                    text: root.loader;
-                                    color: #cbd7e0;
-                                    font-size: 9px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: parent.width;
-                                    height: parent.height;
-                                }
-                            }
-                        }
-
-                        Rectangle { vertical-stretch: 1; }
-
-                        HorizontalLayout {
-                            height: 48px;
-                            spacing: 14px;
-                            Rectangle {
-                                width: 190px;
-                                height: 44px;
-                                border-radius: 10px;
-                                background: root.action-enabled && root.pack-playable ? #52cf83 : #345c49;
-                                Text {
-                                    text: root.action-label;
-                                    color: #071710;
-                                    font-size: 13px;
-                                    font-weight: 800;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: parent.width;
-                                    height: parent.height;
-                                }
-                                TouchArea {
-                                    enabled: root.action-enabled && root.pack-playable;
-                                    clicked => { root.play-clicked(); }
-                                }
-                            }
-                            Text {
-                                text: root.action-status;
-                                color: #8799aa;
-                                font-size: 10px;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
+                Btn {
+                    text: "Ocultar launcher: " + (root.setting-hide-launcher ? "Sí" : "No");
+                    clicked => { root.setting-hide-launcher-changed(!root.setting-hide-launcher); }
                 }
+            }
+        }
+    }
 
-                HorizontalLayout {
-                    height: 28px;
-                    Text {
-                        text: "Tus modpacks";
-                        color: #eef4f8;
-                        font-size: 17px;
-                        font-weight: 700;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: root.packs.length + " en el catálogo";
-                        color: #74869a;
-                        font-size: 10px;
-                        vertical-alignment: center;
-                    }
+    // Contenido
+    Rectangle {
+        x: 230px; width: 1130px;
+        Image {
+            source: @image-url("../assets/backgrounds/launcher.jpg");
+            width: 1130px; height: 860px;
+        }
+        Rectangle {
+            background: @linear-gradient(90deg, #040906f2 0%, #04090699 50%, #04090622 100%);
+        }
+
+        if !root.settings-visible && root.page == 0: Rectangle {
+            // Skin del jugador
+            Rectangle {
+                x: 760px; y: 100px; width: 260px; height: 370px;
+                if root.skin-loaded: Image {
+                    width: parent.width; height: parent.height;
+                    source: root.skin-preview;
+                    image-fit: contain;
                 }
-
-                HorizontalLayout {
-                    height: 154px;
-                    horizontal-stretch: 1;
-                    spacing: 12px;
-
-                    for pack[index] in root.packs: Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: 14px;
-                        border-width: 1px;
-                        border-color: index == root.selected-pack ? #57d8bd : #1c2b39;
-                        background: index == root.selected-pack ? #13272d : #101a25;
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            Text {
-                                text: pack.active ? "DISPONIBLE" : "FINALIZADO";
-                                color: pack.active ? #75dfc5 : #65788a;
-                                font-size: 8px;
-                                font-weight: 800;
-                            }
-                            Rectangle { vertical-stretch: 1; }
-                            Text {
-                                text: pack.title;
-                                color: #f0f5f7;
-                                font-size: 14px;
-                                font-weight: 700;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: pack.info;
-                                color: #8fa3ae;
-                                font-size: 9px;
-                            }
-                        }
-                        TouchArea { clicked => { root.pack-selected(index); } }
+                TouchArea {
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) { root.yaw-start = root.skin-yaw; }
                     }
-                }
-
-                HorizontalLayout {
-                    height: 22px;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: root.skin-status;
-                        color: #65778a;
-                        font-size: 9px;
-                        vertical-alignment: center;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: "CLOUD SYNC";
-                        color: #496b65;
-                        font-size: 8px;
-                        font-weight: 700;
-                        vertical-alignment: center;
+                    moved => {
+                        root.skin-yaw = root.yaw-start + (self.mouse-x - self.pressed-x) / 1px * 0.02;
                     }
                 }
             }
+            Text {
+                x: 36px; y: 140px;
+                text: root.account-connected ? "Bienvenido de vuelta," : "Te damos la bienvenida";
+                color: #6dff83;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Text {
+                x: 36px; y: 166px; width: 680px;
+                text: root.account-connected ? root.account-name : "BX Community";
+                color: #ffffff;
+                font-size: 58px;
+                font-weight: 900;
+                overflow: elide;
+            }
+            Text {
+                x: 36px; y: 252px;
+                text: root.pack-title + " · " + root.pack-status;
+                color: #d5ffdc;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            Text {
+                x: 36px; y: 282px; width: 520px;
+                text: root.pack-description;
+                color: #c2d0c6;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                x: 36px; y: 326px;
+                text: "Versión " + root.pack-version + "  ·  MC " + root.minecraft-version + "  ·  " + root.loader;
+                color: #93a89a;
+                font-size: 11px;
+            }
+            Btn {
+                x: 36px; y: 362px; width: 220px; height: 58px;
+                text: "▶  " + root.action-label;
+                primary: true;
+                enabled: root.action-enabled && root.pack-playable;
+                clicked => { root.play-clicked(); }
+            }
+            Btn {
+                x: 272px; y: 362px; width: 190px; height: 58px;
+                text: "Cambiar skin";
+                clicked => { root.skin-clicked(); }
+            }
+        }
+
+        // Tarjetas: fila en Inicio, cuadrícula en Modpacks
+        if !root.settings-visible: Rectangle {
+            x: 20px;
+            y: root.page == 0 ? 530px : 110px;
+            width: 1090px;
+            height: root.page == 0 ? 260px : 680px;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: #4cf06a40;
+            background: #07100bd9;
+            Text {
+                x: 20px; y: 18px;
+                text: "Tus modpacks (" + root.packs.length + ")";
+                color: #ffffff;
+                font-size: 18px;
+                font-weight: 800;
+            }
+            Flickable {
+                x: 17px; y: 60px;
+                width: parent.width - 34px;
+                height: parent.height - 72px;
+                viewport-width: root.page == 0 ? max(self.width, root.packs.length * 356px) : self.width;
+                viewport-height: root.page == 0 ? self.height : max(self.height, Math.ceil(root.packs.length / 3) * 188px);
+                for entry[i] in root.packs: PackTile {
+                    x: (root.page == 0 ? i : Math.mod(i, 3)) * 356px;
+                    y: root.page == 0 ? 0px : Math.floor(i / 3) * 188px;
+                    pack: entry;
+                    selected: i == root.selected-pack;
+                    action: root.action-label;
+                    enabled: root.action-enabled;
+                    choose => { root.pack-selected(i); }
+                    run => { root.play-clicked(); }
+                }
+            }
+        }
+
+        if !root.settings-visible: Rectangle {
+            // Indicador de RAM asignada
+            x: 850px; y: 24px; width: 256px; height: 58px;
+            border-radius: 29px;
+            border-width: 1px;
+            border-color: #ffffff30;
+            background: #0d1511d0;
+            Text { x: 24px; y: 11px; text: "RAM asignada: " + root.setting-memory-label; color: #ffffff; font-size: 12px; font-weight: 700; }
+            Rectangle {
+                x: 24px; y: 38px; width: 208px; height: 6px;
+                border-radius: 3px;
+                background: #ffffff25;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * min(1, root.setting-memory-mb / max(1, root.setting-max-memory-mb));
+                    border-radius: 3px;
+                    background: #4cf06a;
+                }
+            }
+            TouchArea { clicked => { root.settings-clicked(true); } }
+        }
+
+        if !root.settings-visible: Rectangle {
+            // Perfil
+            x: 36px; y: 20px; width: 290px; height: 68px;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: #ffffff30;
+            background: #0d1511d0;
+            Rectangle {
+                x: 8px; width: 52px; height: 52px;
+                border-width: 2px;
+                border-color: root.account-connected ? #4cf06a : #ff6b6b;
+                background: #16241b;
+                Image {
+                    width: 44px; height: 44px;
+                    source: root.avatar;
+                    image-rendering: pixelated;
+                }
+            }
+            Text { x: 74px; y: 14px; width: 180px; text: root.account-connected ? root.account-name : "Sin cuenta"; color: #ffffff; font-size: 15px; font-weight: 800; overflow: elide; }
+            Text { x: 74px; y: 39px; text: root.account-connected ? "♛ Premium" : "Haz clic para conectar"; color: root.account-connected ? #6dff83 : #ff9b9b; font-size: 11px; }
+            Text { x: 264px; text: root.menu-open ? "▲" : "▼"; color: #ffffff; font-size: 10px; }
+            TouchArea { clicked => { root.menu-open = !root.menu-open; } }
+        }
+        if !root.settings-visible && root.menu-open: Btn {
+            x: 36px; y: 94px; width: 290px; height: 40px;
+            text: root.account-connected ? "Cerrar sesión" : "Agregar cuenta Microsoft";
+            clicked => {
+                root.menu-open = false;
+                if (root.account-connected) { root.logout-clicked(); } else { root.login-clicked(); }
+            }
+        }
+
+        Rectangle {
+            // Barra de estado
+            x: 0; y: 804px; width: parent.width; height: 56px;
+            background: #040906e8;
+            Text { x: 22px; width: 760px; text: root.action-status; color: #d5e6d9; font-size: 12px; overflow: elide; }
+            Text { x: 800px; width: 308px; text: root.connection-status; color: #6dff83; font-size: 11px; horizontal-alignment: right; overflow: elide; }
+        }
 
             if root.settings-visible: SettingsPanel {
-                width: parent.width;
-                height: parent.height;
+                width: 1130px;
+                height: 804px;
+                y: 0;
                 section: root.settings-section;
                 hide-launcher: root.setting-hide-launcher;
                 fullscreen: root.setting-fullscreen;
@@ -635,7 +413,6 @@ export component MainWindow inherits Window {
                 uninstall-requested => { root.setting-uninstall-requested(); }
                 uninstall-confirmed(value) => { root.setting-uninstall-confirmed(value); }
             }
-        }
     }
 
     if root.skin-dialog-visible: Rectangle {
@@ -737,6 +514,33 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    if root.loading: Rectangle {
+        // Pantalla de carga (1.5 s)
+        background: @linear-gradient(180deg, #07130b 0%, #030604 100%);
+        TouchArea { }
+        Text { y: parent.height / 2 - 70px; text: "BX COMMUNITY STUDIO"; color: #ffffff; font-size: 34px; font-weight: 900; }
+        Rectangle {
+            y: parent.height / 2 + 10px; width: 420px; height: 10px;
+            border-radius: 5px;
+            background: #ffffff20;
+            Rectangle {
+                x: 0;
+                width: parent.width * min(1, root.progress);
+                border-radius: 5px;
+                background: #4cf06a;
+            }
+        }
+        Text { y: parent.height / 2 + 36px; text: "Cargando… " + Math.round(min(1, root.progress) * 100) + " %"; color: #a9bfae; font-size: 13px; }
+    }
+    Timer {
+        interval: 30ms;
+        running: root.loading;
+        triggered => {
+            root.progress += 0.02;
+            if (root.progress >= 1) { root.loading = false; }
         }
     }
 }

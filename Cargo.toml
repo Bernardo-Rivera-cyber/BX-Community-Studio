@@ -26,6 +26,10 @@ png = "0.17"
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
+[target.'cfg(not(windows))'.dependencies]
+flate2 = "1"
+tar = "0.4"
+
 [build-dependencies]
 slint-build = "1.19.1"
 

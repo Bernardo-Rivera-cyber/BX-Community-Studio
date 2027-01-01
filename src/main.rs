@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod auth;
 mod catalog;
 mod diagnostics;
@@ -816,6 +818,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     current = None;
                     window.set_skin_preview(slint::Image::default());
                     window.set_skin_loaded(false);
+                    window.set_avatar(slint::Image::default());
                 }
             }
             let ready = downloaded
@@ -825,6 +828,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Some((url, skin)) = ready
                 && requested.as_ref().is_some_and(|(wanted, _)| *wanted == url)
             {
+                window.set_avatar(slint::Image::from_rgba8(skin::face(&skin)));
                 current = Some(skin);
             }
             if let Some(skin) = &current {
